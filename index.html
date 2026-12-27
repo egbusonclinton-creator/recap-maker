@@ -153,12 +153,14 @@ async function build(show){
   const skipped=[...bad].map(b=>b.file.name); let last;
   // WebKit (Safari, every iPhone browser) returns nothing in "quality" mode; Chrome skips frames in "realtime". If a try breaks, go again smaller.
   const webkit=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome\//.test(navigator.userAgent), modes=webkit?["realtime","quality"]:["quality","realtime"];
-  for(const[mode,k]of[[modes[0],1],[modes[0],2/3],[modes[1],2/3]]) try{ return{blob:await encode(mode,k,bad,show),skipped} }catch(e){ if(stopped)throw e; console.warn("try again",mode,k,e); last=e }
+  // some iPhone software accepts High profile and then never gives a frame back; Baseline works there
+  const HIGH=["avc1.640028","avc1.4d0028"],BASE=["avc1.42e028"];
+  for(const[mode,k,codecs]of[[modes[0],1,[...HIGH,...BASE]],[modes[0],1,BASE],[modes[0],2/3,BASE],[modes[1],2/3,HIGH]]) try{ return{blob:await encode(mode,k,codecs,bad,show),skipped} }catch(e){ if(stopped)throw e; console.warn("try again",mode,k,e); last=e }
   throw last;
 }
-async function encode(mode,k,bad,show){
+async function encode(mode,k,codecs,bad,show){
   const w=Math.round(W*k/2)*2,h=Math.round(H*k/2)*2,conf={width:w,height:h,bitrate:Math.round(10e6*k*k),framerate:OUTFPS,latencyMode:mode,avc:{format:"avc"}};
-  for(const codec of["avc1.640028","avc1.4d0028","avc1.42e028"]){ const ok=await VideoEncoder.isConfigSupported({...conf,codec}).catch(()=>0); if(ok&&ok.supported){conf.codec=codec;break} } if(!conf.codec)throw Error("old");
+  for(const codec of codecs){ const ok=await VideoEncoder.isConfigSupported({...conf,codec}).catch(()=>0); if(ok&&ok.supported){conf.codec=codec;break} } if(!conf.codec)throw Error("old");
   const chunks=[],total=Math.round(N/24*OUTFPS); let avcC=null,fail=null;
   const enc=new VideoEncoder({output:(c,m)=>{const d=new Uint8Array(c.byteLength);c.copyTo(d);chunks.push({data:d,ts:c.timestamp,key:c.type==="key"});if(m&&m.decoderConfig&&m.decoderConfig.description){const q=m.decoderConfig.description;avcC=new Uint8Array(q.buffer?q.buffer.slice(q.byteOffset,q.byteOffset+q.byteLength):q.slice(0))}},error:e=>fail=e}); enc.configure(conf);
   const cv=document.createElement("canvas"); cv.width=w; cv.height=h; const c=cv.getContext("2d",{alpha:false}); c.scale(w/W,h/H);
@@ -169,7 +171,7 @@ async function encode(mode,k,bad,show){
       const{t,back,ims}=await next.shift(); draw(c,t,p=>ims.get(p),back);
       const vf=new VideoFrame(cv,{timestamp:Math.round(f*1e6/OUTFPS),duration:Math.round(1e6/OUTFPS)}); enc.encode(vf,{keyFrame:f%60===0}); vf.close();
       for(const[id,e]of cache)if(e.f<=f-1){cache.delete(id);e.p.then(b=>b.close(),()=>{})}
-      for(let q=performance.now();enc.encodeQueueSize>3&&!fail;){ await new Promise(r=>setTimeout(r,2)); halt(); if(performance.now()-q>10000)throw Error("encoder stuck") }
+      for(let q=performance.now();enc.encodeQueueSize>3&&!fail;){ await new Promise(r=>setTimeout(r,2)); halt(); if(performance.now()-q>(chunks.length?10000:4000))throw Error("encoder stuck") }
       if(f%10===0){vc.setTransform(1,0,0,1,0,0);vc.drawImage(cv,0,0,view.width,view.height)} show(`Making your video, ${Math.round(f/total*100)}%`,.6+.4*f/total) }
     await Promise.race([enc.flush(),new Promise((_,n)=>setTimeout(()=>n(Error("encoder stuck")),20000))]); if(fail)throw fail
   } finally{ for(const e of cache.values())e.p.then(b=>b.close(),()=>{}); if(enc.state!=="closed")enc.close(); cv.width=cv.height=0 }
