@@ -112,7 +112,21 @@ const once=(el,ok,ms=8000)=>new Promise((y,n)=>{const f=e=>{clearTimeout(T);el.r
 function shrink(src,w,h,max,c=document.createElement("canvas")){ const k=Math.min(1,max/Math.max(w,h)); const W2=Math.max(2,Math.round(w*k)),H2=Math.max(2,Math.round(h*k)); if(c.width!==W2||c.height!==H2){c.width=W2;c.height=H2} c.getContext("2d").drawImage(src,0,0,W2,H2); return c }
 async function openVideo(file){ const v=document.createElement("video"); v.muted=true; v.playsInline=true; v.preload="auto"; v.src=URL.createObjectURL(file); const p=once(v,"loadeddata",15000); v.load(); await p; if(!v.videoWidth)throw Error("no picture"); return v }
 function closeVideo(v){ const u=v.src; v.removeAttribute("src"); v.load(); URL.revokeObjectURL(u) }
-async function seek(v,t){ if(Math.abs(v.currentTime-t)<.001)return; const p=once(v,"seeked"); v.currentTime=t; await p }
+let blind=0;   // some phones say "seeked" before the new picture is there, so wait for the picture too, unless this browser never reports it
+async function seek(v,t){ if(Math.abs(v.currentTime-t)<.001)return; const p=once(v,"seeked"),q=v.requestVideoFrameCallback&&blind<3?new Promise(y=>{const T=setTimeout(()=>{blind++;y()},300);v.requestVideoFrameCallback(()=>{clearTimeout(T);blind=0;y()})}):0; v.currentTime=t; await p; await q }
+const eye=document.createElement("canvas").getContext("2d",{willReadFrequently:true}); eye.canvas.width=eye.canvas.height=24;
+const stamp=v=>{ eye.drawImage(v,0,0,24,24); return eye.getImageData(0,0,24,24).data.join() };
+async function sweep(v,times,take){       // jump through the clip; if the picture never changes, play it and catch the pictures as they pass
+  let first=null,moved=false; for(let i=0;i<times.length;i++){ await seek(v,times[i]); await take(i); if(moved)continue; const s=stamp(v); if(first===null)first=s; else if(s!==first)moved=true; else if(i===4||i===times.length-1){ if(await playThrough(v,times,take))return; moved=true } }
+}
+async function playThrough(v,times,take){
+  await seek(v,times[0]); try{ await Promise.race([v.play(),new Promise((_,n)=>setTimeout(()=>n(Error("no play")),2000))]) }catch{ v.pause(); return false }
+  let i=0; const end=performance.now()+(times[times.length-1]-times[0])*2000+3000; while(i<times.length&&!v.ended&&performance.now()<end){ if(v.currentTime>=times[i])await take(i++); else await new Promise(y=>setTimeout(y,8)) }
+  const some=i>0; while(some&&i<times.length)await take(i++); v.pause(); return some }
+async function readMoving(it){       // a short loop of small pictures, so the preview moves
+  if(it.still||it.moving)return; const n=Math.min(12,Math.max(1,Math.floor(it.dur*8))),from=Math.max(0,it.dur-n/8)*.35,M=[],v=await openVideo(it.file); try{ await sweep(v,Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/8,Math.max(0,it.dur-.02))),async i=>{M[i]=shrink(v,v.videoWidth,v.videoHeight,it===bg?640:260,M[i])}) } finally{ closeVideo(v) } it.moving=M }
+let warming=false; async function warm(){ if(warming)return; warming=true; const tried=new Set(); for(;;){ const it=[...items,bg].find(x=>x&&!x.still&&!x.moving&&!tried.has(x)); if(!it)break; if(busy||adding){await new Promise(y=>setTimeout(y,300));continue} tried.add(it); try{await readMoving(it)}catch(e){console.warn("preview stays still",it.file.name,e)} } warming=false }
+const lively=(it,t)=>it&&(it.moving?it.moving[bounce(Math.floor(t/3),it.moving.length)]:it.poster);
 async function addItem(file){ const it=await readItem(file); it.id=++uid; return it }
 async function readItem(file){
   if(file.type.startsWith("image/")){ const b=await createImageBitmap(file,{imageOrientation:"from-image"}),c=shrink(b,b.width,b.height,1920); b.close(); return{file,still:c,poster:c,asp:c.width/c.height,dur:0} }
@@ -121,7 +135,8 @@ async function readItem(file){
 let stopped=false; const halt=()=>{ if(stopped)throw Error("stopped") };
 async function readFrames(it,secs,max,tick){       // small stills from the middle of the clip
   if(it.still){tick(1);return} const len=Math.min(it.dur,secs),n=Math.max(1,Math.floor(len*SRCFPS)),from=(it.dur-len)*.35,key=[n,max].join(); if(it.key===key){tick(1);return}
-  const v=await openVideo(it.file),F=[],pool=Array.from({length:8},()=>document.createElement("canvas")); try{ for(let i=0;i<n;i++){ halt(); await seek(v,Math.min(from+(i+.5)/SRCFPS,Math.max(0,it.dur-.02))); if(i>7)await F[i-8]; const c=shrink(v,v.videoWidth,v.videoHeight,max,pool[i%8]); F.push(new Promise(y=>c.toBlob(y,"image/jpeg",.84))); tick((i+1)/n) } await Promise.all(F) } finally{ closeVideo(v); for(const c of pool)c.width=c.height=0 }
+  const v=await openVideo(it.file),F=[],pool=Array.from({length:8},()=>({c:document.createElement("canvas"),p:null})),times=Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/SRCFPS,Math.max(0,it.dur-.02)));
+  try{ await sweep(v,times,async i=>{ halt(); const q=pool[i%8]; await q.p; shrink(v,v.videoWidth,v.videoHeight,max,q.c); F[i]=q.p=new Promise(y=>q.c.toBlob(y,"image/jpeg",.84)); tick((i+1)/n) }); await Promise.all(F) } finally{ closeVideo(v); for(const q of pool)q.c.width=q.c.height=0 }
   it.frames=await Promise.all(F); if(it.frames.some(f=>!f))throw Error("unreadable"); it.key=key;
 }
 const bounce=(i,n)=>{ if(n<2)return 0; const m=2*n-2; i=i%m; return i<n?i:m-i };
@@ -180,15 +195,15 @@ async function encode(mode,k,codecs,bad,show){
 }
 
 /* ---------- page ---------- */
-const view=$("view"),vc=view.getContext("2d",{alpha:false}); let result=null,url=null,busy=false,adding=0,uid=0,t0=performance.now();
+let thumbs=[],beat=0; const view=$("view"),vc=view.getContext("2d",{alpha:false}); let result=null,url=null,busy=false,adding=0,uid=0,t0=performance.now();
 function say(m){ $("msg").textContent=m||""; $("msg").hidden=!m }
 function mode(m){ $("edit").hidden=m!=="edit"; $("work").hidden=m!=="work"; $("ready").hidden=m!=="ready"; view.hidden=m==="ready"; $("done").hidden=m!=="ready" }
 function resize(){ view.width=W>H?960:608; view.height=W>H?720:1080; layout() }
 function refresh(){ const n=items.length; $("count").textContent=n?`${n} added. ${n<10?"10 to 20 look best.":"Nice."} Tap one to remove it.`:"10 to 20 clips look best. Photos work too."; $("make").disabled=!n||adding>0; $("sidebox").hidden=!(bg&&bg.asp>W/H*1.05); $("bglabel").textContent=bg?"Remove your shot":"Add your shot";
-  $("thumbs").replaceChildren(...items.map((it,i)=>{const li=document.createElement("li"),c=document.createElement("canvas"),b=document.createElement("button"),x=document.createElement("span"),k=Math.max(140/it.poster.width,140/it.poster.height); c.width=c.height=140; c.getContext("2d").drawImage(it.poster,70-it.poster.width*k/2,70-it.poster.height*k/2,it.poster.width*k,it.poster.height*k); x.textContent="×"; b.type="button"; b.setAttribute("aria-label","Remove "+it.file.name); b.append(x); b.onclick=()=>{items.splice(i,1);refresh()}; li.append(c,b); return li})); layout() }
-function loop(now){ if(!busy&&!view.hidden&&!document.hidden){ const t=matchMedia("(prefers-reduced-motion:reduce)").matches?110:(now-t0)/1000*24%N; vc.setTransform(view.width/W,0,0,view.height/H,0,0); draw(vc,t,p=>p.item&&p.item.poster,bg&&bg.poster) } requestAnimationFrame(loop) }
-$("clips").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; const bad=[]; let k=0; adding++; for(const f of fs){ if(items.length>=30){say("30 clips is the most it can take.");break} say(`Adding ${++k} of ${fs.length}`); try{items.push(await addItem(f))}catch{bad.push(f.name)} refresh() } adding--; refresh(); if(items.length<30||bad.length)say(bad.length?"This device can't open: "+bad.join(", "):"") };
-$("bg").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f)return; adding++; refresh(); try{bg=await addItem(f);say("")}catch{say("This device can't open that shot. Try another one.")} adding--; refresh() };
+  thumbs=[]; $("thumbs").replaceChildren(...items.map((it,i)=>{const li=document.createElement("li"),c=document.createElement("canvas"),b=document.createElement("button"),x=document.createElement("span"),k=Math.max(140/it.poster.width,140/it.poster.height); c.width=c.height=140; const x2=c.getContext("2d"),w=it.poster.width*k,h=it.poster.height*k,paint=n=>x2.drawImage(lively(it,n*3),70-w/2,70-h/2,w,h); paint(0); if(!it.still)thumbs.push(paint); x.textContent="×"; b.type="button"; b.setAttribute("aria-label","Remove "+it.file.name); b.append(x); b.onclick=()=>{items.splice(i,1);refresh()}; li.append(c,b); return li})); layout() }
+function loop(now){ if(!busy&&!view.hidden&&!document.hidden){ const t=matchMedia("(prefers-reduced-motion:reduce)").matches?110:(now-t0)/1000*24%N; vc.setTransform(view.width/W,0,0,view.height/H,0,0); draw(vc,t,p=>lively(p.item,t+p.n*5),lively(bg,t)); const k=Math.floor(now/125); if(k!==beat&&t!==110){beat=k; for(const d of thumbs)d(k)} } requestAnimationFrame(loop) }
+$("clips").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; const bad=[]; let k=0; adding++; for(const f of fs){ if(items.length>=30){say("30 clips is the most it can take.");break} say(`Adding ${++k} of ${fs.length}`); try{items.push(await addItem(f))}catch{bad.push(f.name)} refresh() } adding--; refresh(); warm(); if(items.length<30||bad.length)say(bad.length?"This device can't open: "+bad.join(", "):"") };
+$("bg").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f)return; adding++; refresh(); try{bg=await addItem(f);say("")}catch{say("This device can't open that shot. Try another one.")} adding--; refresh(); warm() };
 $("bglabel").onclick=e=>{ if(bg){e.preventDefault();bg=null;refresh()} };
 document.querySelectorAll("[data-shape]").forEach(b=>b.onclick=()=>{ document.querySelectorAll("[data-shape]").forEach(x=>x.setAttribute("aria-pressed",x===b)); [W,H]=b.dataset.shape==="tall"?[1080,1920]:[1440,1080]; resize(); refresh() });
 $("stop").onclick=()=>stopped=true;
