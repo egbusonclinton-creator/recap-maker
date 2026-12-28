@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
 <title>Recap Maker</title>
 <meta name="description" content="Add your clips and get a recap video with everything flying past you. Free, and your clips stay on your phone.">
 <style>
@@ -33,7 +34,7 @@ input[type=file]:focus-visible+label,button:focus-visible,input:focus-visible{ou
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .two button[aria-pressed=true]{background:var(--ink);color:var(--cream)}
 #side{width:100%;height:36px;accent-color:var(--ink)}
-#year{font:800 22px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;width:100%;height:52px;border:2px solid var(--ink);border-radius:14px;background:#fff;padding:0 16px;color:var(--ink)}
+#year,#words{font:800 22px/1 "Helvetica Neue",Helvetica,Arial,sans-serif;width:100%;height:52px;border:2px solid var(--ink);border-radius:14px;background:#fff;padding:0 16px;color:var(--ink)}
 progress{width:100%;height:14px;appearance:none;-webkit-appearance:none;border:0;border-radius:9px;overflow:hidden;background:#ecdca8}
 progress::-webkit-progress-bar{background:#ecdca8}progress::-webkit-progress-value{background:var(--ink)}progress::-moz-progress-bar{background:var(--ink)}
 .note{background:var(--ink);color:var(--cream);border-radius:14px;padding:14px 16px;font-size:15px}
@@ -49,18 +50,20 @@ progress::-webkit-progress-bar{background:#ecdca8}progress::-webkit-progress-val
   <div class="panel">
     <div id="inapp" class="note" hidden>Open this page in Safari or Chrome to save your video. Tap the ••• menu, then “Open in browser”.</div>
     <div id="edit" class="row" style="gap:22px">
+      <div class="row"><h2>Effect</h2><div class="two"><button type="button" data-effect="float" aria-pressed="true">Floating screens</button><button type="button" data-effect="paper" aria-pressed="false">Paper cut-outs</button></div></div>
       <div class="row"><div><h2>Your clips</h2><p id="count">10 to 20 clips look best. Photos work too.</p></div>
         <ul id="thumbs"></ul>
         <div><input type="file" id="clips" accept="video/*,image/*" multiple><label class="pick" for="clips">Add clips</label></div></div>
-      <div class="row"><div><h2>You, in the middle</h2><p id="bgnote">Optional. A steady shot of you at your desk, or anywhere. Vertical fits Reels best.</p></div>
+      <div class="row" data-only="float"><div><h2>You, in the middle</h2><p id="bgnote">Optional. A steady shot of you at your desk, or anywhere. Vertical fits Reels best.</p></div>
         <div><input type="file" id="bg" accept="video/*,image/*"><label class="pick" for="bg" id="bglabel">Add your shot</label></div>
         <div id="sidebox" hidden><label for="side"><p>Slide until you're in view</p></label><input type="range" id="side" min="0" max="1" step=".01" value=".5"></div></div>
-      <div class="row"><label for="year"><h2>Year</h2></label><input id="year" inputmode="numeric" maxlength="4" value="2026"></div>
+      <div class="row" data-only="float"><label for="year"><h2>Year</h2></label><input id="year" inputmode="numeric" maxlength="4" value="2026"></div>
+      <div class="row" data-only="paper" hidden><label for="words"><h2>Words to write by hand</h2><p>Optional. A line from your song, or anything you like.</p></label><input id="words" maxlength="90" autocomplete="off" placeholder="how can i make mine"></div>
       <div class="row"><h2>Shape</h2><div class="two"><button type="button" data-shape="tall" aria-pressed="true">Reels, 9:16</button><button type="button" data-shape="wide" aria-pressed="false">Classic, 4:3</button></div></div>
       <button class="go" id="make" disabled>Make my recap</button>
     </div>
     <div id="work" class="row" hidden><h2 id="stepname">Reading your clips</h2><progress id="bar" max="1" value="0"></progress><p>Keep this page open until it finishes.</p><button type="button" id="stop">Cancel</button></div>
-    <div id="ready" class="row" hidden><div><h2>Your recap is ready</h2><p>It has no sound, so you can add a song inside Instagram or TikTok.</p></div><button class="go" id="save">Save video</button><button type="button" id="again">Change something</button></div>
+    <div id="ready" class="row" hidden><div><h2 id="readyname">Your recap is ready</h2><p>It has no sound, so you can add a song inside Instagram or TikTok.</p></div><button class="go" id="save">Save video</button><button type="button" id="again">Change something</button></div>
     <p id="msg" role="status" hidden></p>
     <p>Your clips never leave your device. Nothing is uploaded.</p>
   </div>
@@ -124,19 +127,19 @@ async function playThrough(v,times,take){
   let i=0; const end=performance.now()+(times[times.length-1]-times[0])*2000+3000; while(i<times.length&&!v.ended&&performance.now()<end){ if(v.currentTime>=times[i])await take(i++); else await new Promise(y=>setTimeout(y,8)) }
   const some=i>0; while(some&&i<times.length)await take(i++); v.pause(); return some }
 async function readMoving(it){       // a short loop of small pictures, so the preview moves
-  if(it.still||it.moving)return; const n=Math.min(12,Math.max(1,Math.floor(it.dur*8))),from=Math.max(0,it.dur-n/8)*.35,M=[],v=await openVideo(it.file); try{ await sweep(v,Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/8,Math.max(0,it.dur-.02))),async i=>{M[i]=shrink(v,v.videoWidth,v.videoHeight,it===bg?640:260,M[i])}) } finally{ closeVideo(v) } it.moving=M }
-let warming=false; async function warm(){ if(warming)return; warming=true; const tried=new Set(); for(;;){ const it=[...items,bg].find(x=>x&&!x.still&&!x.moving&&!tried.has(x)); if(!it)break; if(busy||adding){await new Promise(y=>setTimeout(y,300));continue} tried.add(it); try{await readMoving(it)}catch(e){console.warn("preview stays still",it.file.name,e)} } warming=false }
+  if(it.still||it.moving)return; const n=Math.min(12,Math.max(1,Math.floor(it.dur*8))),from=Math.max(0,it.dur-n/8)*.35,M=[],v=await openVideo(it.file); try{ await sweep(v,Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/8,Math.max(0,it.dur-.02))),async i=>{M[i]=shrink(v,v.videoWidth,v.videoHeight,it===bg?640:effect==="paper"&&items.length<9?480:260,M[i])}) } finally{ closeVideo(v) } it.moving=M }
+let warming=false; async function warm(){ if(warming)return; warming=true; const tried=new Set(); for(;;){ const it=[...items,bg].find(x=>x&&!tried.has(x)&&(!x.still&&!x.moving||effect==="paper"&&x!==bg&&!x.movingMasks)); if(!it)break; if(busy||adding){await new Promise(y=>setTimeout(y,300));continue} tried.add(it); try{await readMoving(it);if(effect==="paper")await maskMoving(it)}catch(e){console.warn("preview stays still",it.file.name,e)} } warming=false }
 const lively=(it,t)=>it&&(it.moving?it.moving[bounce(Math.floor(t/3),it.moving.length)]:it.poster);
 async function addItem(file){ const it=await readItem(file); it.id=++uid; return it }
 async function readItem(file){
   if(file.type.startsWith("image/")){ const b=await createImageBitmap(file,{imageOrientation:"from-image"}),c=shrink(b,b.width,b.height,1920); b.close(); return{file,still:c,poster:c,asp:c.width/c.height,dur:0} }
   const v=await openVideo(file); try{ const d=isFinite(v.duration)?v.duration:5; await seek(v,Math.min(d*.35,Math.max(0,d-.1))); return{file,poster:shrink(v,v.videoWidth,v.videoHeight,480),asp:v.videoWidth/v.videoHeight,dur:d} } finally{ closeVideo(v) }
 }
-let stopped=false; const halt=()=>{ if(stopped)throw Error("stopped") };
-async function readFrames(it,secs,max,tick){       // small stills from the middle of the clip
-  if(it.still){tick(1);return} const len=Math.min(it.dur,secs),n=Math.max(1,Math.floor(len*SRCFPS)),from=(it.dur-len)*.35,key=[n,max].join(); if(it.key===key){tick(1);return}
-  const v=await openVideo(it.file),F=[],pool=Array.from({length:8},()=>({c:document.createElement("canvas"),p:null})),times=Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/SRCFPS,Math.max(0,it.dur-.02)));
-  try{ await sweep(v,times,async i=>{ halt(); const q=pool[i%8]; await q.p; shrink(v,v.videoWidth,v.videoHeight,max,q.c); F[i]=q.p=new Promise(y=>q.c.toBlob(y,"image/jpeg",.84)); tick((i+1)/n) }); await Promise.all(F) } finally{ closeVideo(v); for(const q of pool)q.c.width=q.c.height=0 }
+let stopped=false, effect="float"; const halt=()=>{ if(stopped)throw Error("stopped") };
+async function readFrames(it,secs,max,tick,fps=SRCFPS,each){       // small stills from the middle of the clip
+  if(it.still){tick(1);return} const len=Math.min(it.dur,secs),n=Math.max(1,Math.floor(len*fps)),from=(it.dur-len)*.35,key=[n,max,fps].join(); if(it.key===key){tick(1);return}
+  const v=await openVideo(it.file),F=[],pool=Array.from({length:8},()=>({c:document.createElement("canvas"),p:null})),times=Array.from({length:n},(_,i)=>Math.min(from+(i+.5)/fps,Math.max(0,it.dur-.02)));
+  try{ await sweep(v,times,async i=>{ halt(); const q=pool[i%8]; await q.p; shrink(v,v.videoWidth,v.videoHeight,max,q.c); if(each)each(q.c,i); F[i]=q.p=new Promise(y=>q.c.toBlob(y,"image/jpeg",.84)); tick((i+1)/n) }); await Promise.all(F) } finally{ closeVideo(v); for(const q of pool)q.c.width=q.c.height=0 }
   it.frames=await Promise.all(F); if(it.frames.some(f=>!f))throw Error("unreadable"); it.key=key;
 }
 const bounce=(i,n)=>{ if(n<2)return 0; const m=2*n-2; i=i%m; return i<n?i:m-i };
@@ -159,59 +162,201 @@ function mp4(chunks,avcC,w,h,fps,total){
 }
 
 /* ---------- making the video ---------- */
-async function build(show){
-  if(!("VideoEncoder"in window))throw Error("old"); layout();
-  const used=[...new Set(plan.flatMap(s=>s.parts.map(p=>p.item)))],secs=clamp(40/used.length,3,6),list=[...used.map(i=>[i,secs,600]),...(bg?[[bg,10,1280]]:[])],bad=new Set(),part=list.map(()=>0);
+async function floatFilm(show,bad){
+  layout();
+  const used=[...new Set(plan.flatMap(s=>s.parts.map(p=>p.item)))],secs=clamp(40/used.length,3,6),list=[...used.map(i=>[i,secs,600]),...(bg?[[bg,10,1280]]:[])],part=list.map(()=>0);
   const todo=list.map((x,i)=>[...x,i]).reverse(), reader=async()=>{ while(todo.length){ const[it,s,m,i]=todo.pop(); for(let go=0;go<2;go++) try{ await readFrames(it,s,m,f=>{part[i]=f;const all=part.reduce((a,b)=>a+b)/list.length;show(`Reading your clips, ${Math.round(all*100)}%`,all*.6)}); break }catch(e){ if(stopped)throw e; if(go)bad.add(it) } part[i]=1 } };
   await Promise.all([reader(),reader()]);
   if(bad.size===list.length)throw Error("clips"); for(const s of plan)for(const p of s.parts)if(bad.has(p.item)){const good=used.filter(u=>!bad.has(u)); if(!good.length)throw Error("clips"); p.item=good[p.n%good.length]}
+  const cache=new Map(),pic=(it,i,f)=>{ if(it.still)return it.still; const id=it.id+":"+i; let e=cache.get(id); if(!e){e={p:createImageBitmap(it.frames[i])};e.p.catch(()=>{});cache.set(id,e)} e.f=f; return e.p };
+  return{fps:OUTFPS,total:Math.round(N/24*OUTFPS),
+    async prep(f){ const t=f*24/OUTFPS,vis=visible(t); const[back,...ims]=await Promise.all([bg&&!bad.has(bg)?pic(bg,bg.still?0:bounce(Math.floor(t/24*SRCFPS),bg.frames.length),f):null,...vis.map(([,p])=>pic(p.item,p.item.still?0:frameNo(p,t),f))]); return{t,back,ims:new Map(vis.map(([,p],i)=>[p,ims[i]]))} },
+    paint(c,{t,back,ims},f){ draw(c,t,p=>ims.get(p),back); for(const[id,e]of cache)if(e.f<=f-1){cache.delete(id);e.p.then(b=>b.close(),()=>{})} },
+    reset(){ for(const e of cache.values())e.p.then(b=>b.close(),()=>{}); cache.clear() }};
+}
+async function build(show){
+  if(!("VideoEncoder"in window))throw Error("old"); const bad=new Set(),film=await(effect==="paper"?paperFilm:floatFilm)(show,bad);
   const skipped=[...bad].map(b=>b.file.name); let last;
   // WebKit (Safari, every iPhone browser) returns nothing in "quality" mode; Chrome skips frames in "realtime". If a try breaks, go again smaller.
   const webkit=/AppleWebKit/.test(navigator.userAgent)&&!/Chrome\//.test(navigator.userAgent), modes=webkit?["realtime","quality"]:["quality","realtime"];
   // some iPhone software accepts High profile and then never gives a frame back; Baseline works there
   const HIGH=["avc1.640028","avc1.4d0028"],BASE=["avc1.42e028"];
-  for(const[mode,k,codecs]of[[modes[0],1,[...HIGH,...BASE]],[modes[0],1,BASE],[modes[0],2/3,BASE],[modes[1],2/3,HIGH]]) try{ return{blob:await encode(mode,k,codecs,bad,show),skipped} }catch(e){ if(stopped)throw e; console.warn("try again",mode,k,e); last=e }
+  for(const[mode,k,codecs]of[[modes[0],1,[...HIGH,...BASE]],[modes[0],1,BASE],[modes[0],2/3,BASE],[modes[1],2/3,HIGH]]) try{ return{blob:await encode(mode,k,codecs,film,show),skipped} }catch(e){ if(stopped)throw e; console.warn("try again",mode,k,e); last=e }
   throw last;
 }
-async function encode(mode,k,codecs,bad,show){
-  const w=Math.round(W*k/2)*2,h=Math.round(H*k/2)*2,conf={width:w,height:h,bitrate:Math.round(10e6*k*k),framerate:OUTFPS,latencyMode:mode,avc:{format:"avc"}};
+async function encode(mode,k,codecs,film,show){
+  const fps=film.fps,total=film.total; film.reset();
+  const w=Math.round(W*k/2)*2,h=Math.round(H*k/2)*2,conf={width:w,height:h,bitrate:Math.round(10e6*k*k),framerate:fps,latencyMode:mode,avc:{format:"avc"}};
   for(const codec of codecs){ const ok=await VideoEncoder.isConfigSupported({...conf,codec}).catch(()=>0); if(ok&&ok.supported){conf.codec=codec;break} } if(!conf.codec)throw Error("old");
-  const chunks=[],total=Math.round(N/24*OUTFPS); let avcC=null,fail=null;
+  const chunks=[]; let avcC=null,fail=null;
   const enc=new VideoEncoder({output:(c,m)=>{const d=new Uint8Array(c.byteLength);c.copyTo(d);chunks.push({data:d,ts:c.timestamp,key:c.type==="key"});if(m&&m.decoderConfig&&m.decoderConfig.description){const q=m.decoderConfig.description;avcC=new Uint8Array(q.buffer?q.buffer.slice(q.byteOffset,q.byteOffset+q.byteLength):q.slice(0))}},error:e=>fail=e}); enc.configure(conf);
   const cv=document.createElement("canvas"); cv.width=w; cv.height=h; const c=cv.getContext("2d",{alpha:false}); c.scale(w/W,h/H);
-  const cache=new Map(),pic=(it,i,f)=>{ if(it.still)return it.still; const id=it.id+":"+i; let e=cache.get(id); if(!e){e={p:createImageBitmap(it.frames[i])};e.p.catch(()=>{});cache.set(id,e)} e.f=f; return e.p };
-  const prep=async f=>{ const t=f*24/OUTFPS,vis=visible(t); const[back,...ims]=await Promise.all([bg&&!bad.has(bg)?pic(bg,bg.still?0:bounce(Math.floor(t/24*SRCFPS),bg.frames.length),f):null,...vis.map(([,p])=>pic(p.item,p.item.still?0:frameNo(p,t),f))]); return{t,back,ims:new Map(vis.map(([,p],i)=>[p,ims[i]]))} };
   const next=[]; try{
-    for(let f=0;f<total;f++){ halt(); if(fail)throw fail; while(next.length<4&&f+next.length<total){const q=prep(f+next.length);q.catch(()=>{});next.push(q)}
-      const{t,back,ims}=await next.shift(); draw(c,t,p=>ims.get(p),back);
-      const vf=new VideoFrame(cv,{timestamp:Math.round(f*1e6/OUTFPS),duration:Math.round(1e6/OUTFPS)}); enc.encode(vf,{keyFrame:f%60===0}); vf.close();
-      for(const[id,e]of cache)if(e.f<=f-1){cache.delete(id);e.p.then(b=>b.close(),()=>{})}
+    for(let f=0;f<total;f++){ halt(); if(fail)throw fail; while(next.length<4&&f+next.length<total){const q=film.prep(f+next.length);q.catch(()=>{});next.push(q)}
+      film.paint(c,await next.shift(),f);
+      const vf=new VideoFrame(cv,{timestamp:Math.round(f*1e6/fps),duration:Math.round(1e6/fps)}); enc.encode(vf,{keyFrame:f%60===0}); vf.close();
       for(let q=performance.now();enc.encodeQueueSize>3&&!fail;){ await new Promise(r=>setTimeout(r,2)); halt(); if(performance.now()-q>(chunks.length?10000:4000))throw Error("encoder stuck") }
       if(f%10===0){vc.setTransform(1,0,0,1,0,0);vc.drawImage(cv,0,0,view.width,view.height)} show(`Making your video, ${Math.round(f/total*100)}%`,.6+.4*f/total) }
     await Promise.race([enc.flush(),new Promise((_,n)=>setTimeout(()=>n(Error("encoder stuck")),20000))]); if(fail)throw fail
-  } finally{ for(const e of cache.values())e.p.then(b=>b.close(),()=>{}); if(enc.state!=="closed")enc.close(); cv.width=cv.height=0 }
+  } finally{ film.reset(); if(enc.state!=="closed")enc.close(); cv.width=cv.height=0 }
   chunks.sort((a,b)=>a.ts-b.ts); if(!avcC||chunks.length<total*.85||!chunks[0].key)throw Error("too many frames skipped"); chunks[0].ts=0;
-  return mp4(chunks,avcC,w,h,OUTFPS,total);
+  return mp4(chunks,avcC,w,h,fps,total);
 }
+
+/* ---------- the paper effect: every picture printed on a sheet, cut out and drawn on by hand, 12 pictures a second ---------- */
+const Paper=(()=>{
+const FPS=12, TAU=Math.PI*2, el=(w,h)=>{const c=document.createElement("canvas");c.width=Math.max(1,Math.round(w));c.height=Math.max(1,Math.round(h));return c};
+const seeded=n=>{let s=(n*2654435761>>>0)||1;const r=()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296};r();r();return r}, between=(r,a,b)=>a+(b-a)*r();
+let cw=800,ch=1210,gx=70,gy=44,M=46;                 // picture, gaps, and how far paint may spill past a picture
+const size=()=>{ [cw,ch,gx,gy]=H>W?[800,1210,70,44]:[1012,764,128,40] };
+
+/* colours, taken from the scene */
+const hsl=(h,s,l,a=1)=>`hsla(${h.toFixed(0)},${(s*100).toFixed(0)}%,${(l*100).toFixed(0)}%,${a})`;
+function toHsl(r,g,b){ r/=255;g/=255;b/=255; const x=Math.max(r,g,b),n=Math.min(r,g,b),d=x-n,l=(x+n)/2; if(d<.004)return[0,0,l]; const h=x===r?((g-b)/d+6)%6:x===g?(b-r)/d+2:(r-g)/d+4; return[h*60,d/(1-Math.abs(2*l-1)),l] }
+function mainHue(px,w,h,keep,pow=2){ const bin=new Float32Array(36),sat=new Float32Array(36); let lum=0,n=0; for(let y=0;y<h;y++)for(let x=0;x<w;x++){ if(!keep(x,y))continue; const i=(y*w+x)*4,[a,s,l]=toHsl(px[i],px[i+1],px[i+2]),k=s*(1-Math.abs(2*l-1)); lum+=l;n++; const q=Math.floor(a/10)%36; bin[q]+=k**pow;sat[q]+=k } if(!n)return null; let best=0,v=-1; for(let q=0;q<36;q++){const t=bin[q]+.6*(bin[(q+1)%36]+bin[(q+35)%36]); if(t>v){v=t;best=q}} return{h:best*10+5,s:clamp((pow===2?Math.sqrt(v/n):v/n)*2.4,0,1),l:lum/n} }
+function palette(c,mask){ const w=48,h=Math.max(8,Math.round(48*c.height/c.width)),t=el(w,h),x=t.getContext("2d",{willReadFrequently:true}); x.drawImage(c,0,0,w,h); const px=x.getImageData(0,0,w,h).data; let m=null; if(mask){x.clearRect(0,0,w,h);x.drawImage(mask,0,0,w,h);m=x.getImageData(0,0,w,h).data}
+  const who=(i,j)=>m&&m[(j*w+i)*4+3]>128, all=mainHue(px,w,h,()=>true), sky=mainHue(px,w,h,(i,j)=>j<h*.42&&!who(i,j),1)||all, land=mainHue(px,w,h,(i,j)=>j>h*.58&&!who(i,j),1)||all, place=mainHue(px,w,h,(i,j)=>!who(i,j),1)||all, me=mainHue(px,w,h,who)||land;
+  const pen=(q,l,back)=>q.s<.07?{h:back,s:.6,l}:{h:q.h,s:clamp(q.s*1.9+.2,.32,q.h>75&&q.h<215?.66:.9),l}, near=(a,b)=>Math.abs((a.h-b.h+540)%360-180)<28;
+  const ground=q=>q.h>42&&q.h<105?{h:104+(q.h-74)*.35,s:Math.max(.55,q.s*.8),l:.36}:q.h>25&&q.h<=42?{...q,l:.48}:q; const p={sky:pen(sky,.52,205),land:ground(pen(land,.36,land.h)),me:pen(me,.5,(all.h+180)%360),night:place.l<.34}; if(near(p.sky,p.land))p.sky=p.land.h>75&&p.land.h<170?{h:200,s:.62,l:.6}:{...p.sky,l:.64}; if(near(p.me,p.land)&&near(p.me,p.sky))p.me={h:(p.me.h+165)%360,s:.8,l:.52};
+  p.tint=place.s<.05?{h:60,s:.25}:{h:place.h,s:.2+place.s*.35}; p.sheet=p.night?hsl(p.tint.h,p.tint.s*.8,.1):hsl(p.tint.h,Math.min(.5,p.tint.s*1.3),.935); p.ink=p.night?"#efeadb":"#17140f"; p.mix=[p.me,p.sky,p.land,{h:(p.me.h+22)%360,s:p.me.s,l:.62},{h:(p.sky.h+338)%360,s:p.sky.s,l:.66},{h:(p.land.h+18)%360,s:p.land.s,l:.6}]; return p }
+const ink=(q,a=1,dl=0)=>hsl(q.h,q.s,clamp(q.l+dl,.05,.95),a);
+
+/* textures, made once */
+let tex=null;
+function textures(){ if(tex)return tex; const r=seeded(7),holes=el(320,320),x=holes.getContext("2d"),d=x.createImageData(320,320),raw=new Float32Array(320*320); for(let i=0;i<raw.length;i++)raw[i]=r(); for(let y=0;y<320;y++)for(let i=0;i<320;i++){let v=0;for(const[a,b]of[[0,0],[1,0],[0,1],[1,1]])v+=raw[((y+b)%320)*320+(i+a)%320];d.data[(y*320+i)*4+3]=clamp((v/4-.55)*1100,0,235)} x.putImageData(d,0,0);
+  const grain=el(320,320),g=grain.getContext("2d"),e=g.createImageData(320,320); for(let i=0;i<raw.length;i++){const v=raw[i]>.5?255:0;e.data[i*4]=e.data[i*4+1]=e.data[i*4+2]=v;e.data[i*4+3]=r()*26} g.putImageData(e,0,0); return tex={holes,grain} }
+function tile(c,t,x,y,w,h,r,op="source-over"){ c.save(); c.globalCompositeOperation=op; const p=c.createPattern(t,"repeat"); c.translate(x-(r()*320|0),y-(r()*320|0)); c.fillStyle=p; c.fillRect(0,0,w+320,h+320); c.restore() }
+
+/* the person's outline as smooth scissor lines, from the soft mask */
+const T={1:[[3,2]],2:[[2,1]],3:[[3,1]],4:[[1,0]],5:[[3,0],[1,2]],6:[[2,0]],7:[[3,0]],8:[[0,3]],9:[[0,2]],10:[[0,1],[2,3]],11:[[0,1]],12:[[1,3]],13:[[1,2]],14:[[2,3]]};
+function trace(f,w,h,iso){ const P=w+3,at=(x,y)=>x<0||y<0||x>=w||y>=h?0:f[y*w+x],next=new Map(),pts=new Map(); for(let y=-1;y<h;y++)for(let x=-1;x<w;x++){ const a=at(x,y),b=at(x+1,y),c=at(x+1,y+1),d=at(x,y+1),k=(a>iso)*8+(b>iso)*4+(c>iso)*2+(d>iso)*1,s=T[k]; if(!s)continue; const q=(y+1)*P+x+1,id=[2*q,2*(q+1)+1,2*(q+P),2*q+1],t=(u,v)=>(iso-u)/(v-u),pt=[()=>[x+t(a,b),y],()=>[x+1,y+t(b,c)],()=>[x+t(d,c),y+1],()=>[x,y+t(a,d)]]; for(const[i,o]of s){next.set(id[i],id[o]);if(!pts.has(id[i]))pts.set(id[i],pt[i]())} }
+  const out=[]; while(next.size){ const s=next.keys().next().value,line=[]; let e=s; while(next.has(e)){line.push(pts.get(e));const n=next.get(e);next.delete(e);e=n} if(line.length>14)out.push(line) } return out }
+const area=p=>{let s=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a[0]*b[1]-b[0]*a[1]}return s/2};
+function even(p,step){ const o=[]; let left=0; for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],d=Math.hypot(b[0]-a[0],b[1]-a[1]);let t=left;while(t<d){o.push([a[0]+(b[0]-a[0])*t/d,a[1]+(b[1]-a[1])*t/d]);t+=step}left=t-d} return o }
+function smooth(p,k){ const n=p.length; return p.map((_,i)=>{let x=0,y=0;for(let j=-k;j<=k;j++){const q=p[(i+j+n)%n];x+=q[0];y+=q[1]}return[x/(2*k+1),y/(2*k+1)]}) }
+function blur(f,w,h,r){ const t=new Float32Array(f.length),g=new Float32Array(f.length),n=2*r+1; for(let y=0;y<h;y++){let s=0;for(let x=-r;x<w;x++){s+=x+r<w?f[y*w+x+r]:0;s-=x-r-1>=0?f[y*w+x-r-1]:0;if(x>=0)t[y*w+x]=s/n}} for(let x=0;x<w;x++){let s=0;for(let y=-r;y<h;y++){s+=y+r<h?t[(y+r)*w+x]:0;s-=y-r-1>=0?t[(y-r-1)*w+x]:0;if(y>=0)g[y*w+x]=s/n}} return g }
+const GW=150; let probe=null;
+function outline(mask){                                  // mask: canvas the shape of the picture, person in its alpha
+  if(!mask)return null; const w=GW,h=Math.round(GW*ch/cw),k=cw/(w-1); if(!probe)probe=el(w,h); probe.width=w; probe.height=h; const x=probe.getContext("2d",{willReadFrequently:true}); x.drawImage(mask,0,0,w,h); const d=x.getImageData(0,0,w,h).data,f=new Float32Array(w*h); let n=0,sx=0,sy=0; for(let i=0;i<f.length;i++){f[i]=d[i*4+3]/255;if(f[i]>.5){n++;sx+=i%w;sy+=i/w|0}} if(n<w*h*.012)return null;
+  const lines=(g,iso,s)=>trace(g,w,h,iso).filter(p=>Math.abs(area(p))>w*h*.006).sort((a,b)=>Math.abs(area(b))-Math.abs(area(a))).map(p=>smooth(even(p.map(([a,b])=>[a*k,b*k]),9),s)); const main=g=>g.filter((l,i)=>Math.abs(area(l))>Math.abs(area(g[0]))*.13),soft=blur(f,w,h,1),wide=blur(blur(f,w,h,4),w,h,4);
+  const cut=main(lines(soft,.5,2)); if(!cut.length)return null; const near=main(lines(wide,.22,3)),far=main(lines(wide,.05,4)),b=[1e9,1e9,-1e9,-1e9]; for(const p of cut)for(const[a,c]of p){b[0]=Math.min(b[0],a);b[1]=Math.min(b[1],c);b[2]=Math.max(b[2],a);b[3]=Math.max(b[3],c)} return{cut,near,far,box:b,cx:sx/n*k,cy:sy/n*k,share:n/(w*h)} }
+const way=(ps,dx=0,dy=0)=>{const p=new Path2D();for(const l of ps){l.forEach(([x,y],i)=>i?p.lineTo(x+dx,y+dy):p.moveTo(x+dx,y+dy));p.closePath()}return p};
+const shaky=(r,l,j)=>{let a=0,b=0;return l.map(([x,y])=>{a=a*.82+(r()-.5)*j;b=b*.82+(r()-.5)*j;return[x+a,y+b]})};
+function line(c,p,closed){ c.beginPath(); if(p.length<3){p.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y))} else { c.moveTo(p[0][0],p[0][1]); for(let i=1;i<p.length-1;i++)c.quadraticCurveTo(p[i][0],p[i][1],(p[i][0]+p[i+1][0])/2,(p[i][1]+p[i+1][1])/2); const e=p[p.length-1]; c.lineTo(e[0],e[1]) } if(closed)c.closePath(); c.stroke() }
+const edge=([x,y])=>x<6||y<6||x>cw-6||y>ch-6;            // where the outline only runs along the picture's border
+function open(p){ const o=[]; let run=[]; const s=Math.max(0,p.findIndex(edge)); for(let i=0;i<=p.length;i++){const q=p[(i+s)%p.length]; if(edge(q)){if(run.length>5)o.push(run);run=[]} else run.push(q)} if(run.length>5)o.push(run); return o }
+
+/* one-stroke handwriting: x,y pairs in hex on a 6 by 13 grid */
+const ABC={a:"55340507092a4956|545a",b:"001a|163455575939 1a".replace(" ",""),c:"55341507092a59",d:"505a|56341507092a58",e:"0757553415 07092a59".replace(" ",""),f:"5130212a|0545",g:"553415072957|545a4d2d0c",h:"000a|0624455a",i:"242a|2122",j:"343b2d0c|3132",k:"000a|54075a",l:"20293a",m:"040a|0614353a|3654656a",n:"040a|0624455a",o:"34150719 3a59575534".replace(" ",""),p:"040d|0524455749 2a08".replace(" ",""),q:"553415072957|545d",r:"040a|062445",s:"5534151648593a09",t:"21283a4a|0444",u:"04082a47|545a",v:"042a54",w:"041a364a64",x:"045a|540a",y:"0428|541d",z:"04540a5a","0":"30110519 3a59554130".replace(" ",""),"1":"12303a","2":"022042440a5a","3":"0130422447390a","4":"400757|404a","5":"50100434573a09","6":"4015082a583617","7":"00502a","8":"301134573a17345130","9":"53301335534a","!":"3037|393a","?":"02204227|292a",".":"292a",",":"291c","'":"2022","-":"0747"};
+const easy=s=>[...s].every(q=>ABC[q]);
+function write(c,r,s,x,y,k,pen){ // returns the width; x,y is the top left
+  if(!easy(s)){ c.save(); c.font=`600 ${k*10}px "Marker Felt","Comic Sans MS",cursive`; c.textBaseline="alphabetic"; c.fillStyle=pen.col; c.fillText(s,x,y+k*10); const w=c.measureText(s).width; c.restore(); return w }
+  c.lineCap=c.lineJoin="round"; for(const q of s){ const lean=(r()-.5)*k,up=(r()-.5)*k*1.2; for(const part of ABC[q].split("|"))for(let n=0;n<pen.n;n++){ const p=[]; for(let i=0;i<part.length;i+=2)p.push([x+parseInt(part[i],16)*k+lean+(r()-.5)*k*.5,y+parseInt(part[i+1],16)*k+up+(r()-.5)*k*.5]); c.strokeStyle=pen.col; c.globalAlpha=n?.55:.95; c.lineWidth=pen.w*between(r,.75,1.1); line(c,p) } x+=k*("il.,'!1".includes(q)?4.4:"mw".includes(q)?8:7) } c.globalAlpha=1; return 0 }
+const wide=(s,k)=>[...s].reduce((a,q)=>a+k*("il.,'!1".includes(q)?4.4:"mw".includes(q)?8:7),0);
+
+/* bits of paper, cut from pages that take the scene's colours */
+const PROSE="keep the good parts and leave the rest on the floor. a year is only a pile of small days, and most of them were better than they felt. we laughed at the wrong time, missed the last bus, found the light and pressed record. nobody remembers the plan. they remember the music, the heat, the way you looked when it finally worked. so print it out, cut it up and stick it back together with your own hands. ".repeat(6);
+function columns(c,r,w,h,col,px,cols,font="Georgia,'Times New Roman',serif",weight=500){ c.fillStyle=col; c.font=`${weight} ${px}px ${font}`; c.textBaseline="alphabetic"; const words=PROSE.split(" "); let i=Math.floor(r()*120); const cwid=w/cols; for(let q=0;q<cols;q++){let y=px*between(r,.3,1);while(y<h+px){let s="";while(c.measureText(s+words[i%words.length]).width<cwid-px*1.2)s+=words[i++%words.length]+" ";c.fillText(s,q*cwid+px*.5,y);y+=px*1.22}} }
+function scrap(kind,p,r,w,h){ const o=el(w,h),c=o.getContext("2d"),cream=hsl(p.tint.h,.35,.93); c.fillStyle=cream; c.fillRect(0,0,w,h); const[A,B,C,D,E]=p.mix;
+  if(kind===0)columns(c,r,w,h,"#1b1916",w/19,2);
+  else if(kind===1){ c.fillStyle=ink(A,1,.04); c.fillRect(0,0,w,h) }
+  else if(kind===2){ c.fillStyle="#12100e"; c.fillRect(0,0,w,h); columns(c,r,w,h,"#f4efe2",w/17,1.4) }
+  else if(kind===3)columns(c,r,w,h,ink(A,1,.02),w/5.2,1,"'Helvetica Neue',Arial,sans-serif",700);
+  else if(kind===4){ c.fillStyle=ink(B); c.fillRect(0,0,w,h); for(let i=0;i<26;i++){const x=r()*w,y=r()*h,R=w*between(r,.15,.5),g=c.createRadialGradient(x,y,0,x,y,R);g.addColorStop(0,ink(i%3?B:E,.35,between(r,-.12,.2)));g.addColorStop(1,ink(B,0));c.fillStyle=g;c.fillRect(0,0,w,h)} }
+  else if(kind===5){ const g=c.createLinearGradient(0,0,w,h); g.addColorStop(0,ink(D,1,.1)); g.addColorStop(1,ink(C,1,.12)); c.fillStyle=g; c.fillRect(0,0,w,h); c.fillStyle=ink(A,.8,-.1); const s=w/46; for(let y=0;y*s<h;y++)for(let x=0;x<47;x++){const q=(Math.sin(x/7+r()*.2)+Math.cos(y/9))*.5+.5;c.beginPath();c.arc((x+(y%2)/2)*s,y*s,s*.62*Math.max(0,q),0,TAU);c.fill()} }
+  else if(kind===6){ c.fillStyle="#141210"; c.fillRect(0,0,w,h); for(let i=0;i<17;i++){c.fillStyle=i%4?ink([C,A,B][i%3],1,between(r,-.05,.15)):cream;c.beginPath();const x=r()*w,y=r()*h,R=w*between(r,.08,.26);for(let j=0;j<8;j++){const a=j/8*TAU,q=R*between(r,.5,1.2);c.lineTo(x+Math.cos(a)*q,y+Math.sin(a)*q*1.5)}c.fill()} }
+  else { c.fillStyle=ink(C,1,-.2); c.fillRect(0,0,w,h); c.strokeStyle=ink(A,1,.08); c.lineWidth=w/120; for(let i=0;i<9;i++){c.strokeRect(w*.08+i*w*.03,h*.06+i*h*.035,w*(.84-.06*i),h*(.88-.07*i))} for(let i=0;i<3;i++){c.beginPath();c.arc(w*(.25+.25*i),h*.5,w*.08,0,TAU);c.stroke()} }
+  tile(c,textures().grain,0,0,w,h,r); return o }
+const scraps=new Map(); function paper(kind,p,seed){ const k=[kind,p.id,seed%2,cw].join(); let o=scraps.get(k); if(!o){ if(scraps.size>20)scraps.delete(scraps.keys().next().value); o=scrap(kind,p,seeded(kind*31+seed%2+p.id*7+1),cw*.6,ch*.6); scraps.set(k,o) } return o }
+
+/* the hand-made looks. s: {c,im,o,p,r,i,k,seed,words,layer} with 0,0 at the picture's corner */
+const frame=c=>{c.beginPath();c.rect(0,0,cw,ch);c.clip()};
+const inside=(s,ps,f,dx,dy)=>{s.c.save();frame(s.c);s.c.clip(way(ps,dx,dy));f();s.c.restore()};
+const photo=s=>s.c.drawImage(s.im,0,0,cw,ch);
+const person=(s,ps)=>inside(s,ps||s.o.cut,()=>photo(s));
+function crayon(s,f,rub=1){ const l=s.layer,c=l.getContext("2d"); c.setTransform(1,0,0,1,0,0); c.globalAlpha=1; c.globalCompositeOperation="source-over"; c.clearRect(0,0,l.width,l.height); c.translate(M,M); c.lineCap=c.lineJoin="round"; f(c); c.setTransform(1,0,0,1,0,0); if(rub){c.globalAlpha=rub;tile(c,textures().holes,0,0,l.width,l.height,s.r,"destination-out")} s.c.drawImage(l,-M,-M) }
+function around(s,c,ps,col,w,n,j,a=.9){ c.strokeStyle=col; for(const p of ps)for(const q of open(p))for(let i=0;i<n;i++){c.globalAlpha=a*between(s.r,.6,1);c.lineWidth=w*between(s.r,.6,1.2);const k=s.r()*q.length*.12|0;line(c,shaky(s.r,q.slice(k,q.length-(s.r()*q.length*.12|0)),j).map(([x,y])=>[x+between(s.r,-1,1)*2,y]))} c.globalAlpha=1 }
+const thin=(s,ps,col,w=2.2)=>{s.c.save();s.c.strokeStyle=col;s.c.lineWidth=w;s.c.lineJoin="round";for(const p of ps)for(const q of open(p))line(s.c,q);s.c.restore()};
+function flood(s,c,q,a,b,lean){                            // thick wobbly brush strokes between two heights, spilling over the picture's edges
+  const step=ch/46,r=s.r; for(let y=a;y<b;y+=step*.8){ const x0=-between(r,-6,M*.55),x1=cw+between(r,-6,M*.55),sh=between(r,-.035,.035),pts=[]; for(let i=0;i<=8;i++){const x=x0+(x1-x0)*i/8;pts.push([x,y+lean*(x/cw-.5)+(r()-.5)*step*.5])} c.strokeStyle=ink(q,1,sh); c.lineWidth=step*between(r,1.1,1.6); c.lineCap="butt"; line(c,pts); c.lineCap="round";
+    for(const[e,z]of[[pts[0],-1],[pts[8],1]])for(let j=0;j<9;j++){const u=e[1]+between(r,-.7,.7)*step,l=between(r,-8,24)*(r()<.2?1.5:1);c.lineWidth=between(r,2,8);line(c,[[e[0]-z*22,u],[clamp(e[0]+z*l,4-M,cw+M-4),u+between(r,-4,4)]])} }
+  c.lineWidth=2; for(let i=0;i<(b-a)/ch*230;i++){const x=r()*cw,y=between(r,a,b),l=between(r,20,120);c.strokeStyle=ink(q,.5,r()<.5?-.09:.1);line(c,[[x,y+lean*(x/cw-.5)],[x+l/2,y+lean*((x+l/2)/cw-.5)+(r()-.5)*8],[x+l,y+lean*((x+l)/cw-.5)]])} }
+const LOOKS={
+ fill(s){ photo(s); const kind=[0,6,1,2,5,3,4,7][s.i%8]; inside(s,s.o.near,()=>{s.c.drawImage(paper(kind,s.p,s.i>>3),0,0,cw,ch);if(kind===1){s.c.fillStyle="rgba(255,252,240,.85)";s.c.beginPath();s.c.ellipse(s.o.cx+cw*.2,ch*.9,cw*.24,ch*.4,.35+s.r()*.3,0,TAU);s.c.fill()}}); s.c.save(); frame(s.c); s.c.translate(2,3); thin(s,s.o.near,"rgba(10,8,6,.75)",3.5); s.c.translate(-4,-6); thin(s,s.o.near,"rgba(255,255,255,.7)",2); s.c.restore() },
+ papers(s){ const c=s.c,j=()=>between(s.r,-7,7); c.save(); c.beginPath(); [[j(),j()],[cw+j(),j()],[cw+j(),ch+j()],[j(),ch+j()]].forEach(q=>c.lineTo(...q)); c.closePath(); c.shadowColor="rgba(0,0,0,.45)"; c.shadowBlur=8; c.shadowOffsetY=2; c.fillStyle="#fff"; c.fill(); c.shadowColor="transparent"; c.clip(); c.drawImage(paper([7,4,3,5,2,1,0,6][s.i%8],s.p,s.i>>3),-8,-8,cw+16,ch+16); c.restore(); c.save(); frame(c); c.translate(3,4); thin(s,s.o.cut,"rgba(0,0,0,.6)",6); c.restore(); person(s); thin(s,s.o.cut,"rgba(15,12,8,.85)",2.4) },
+ chalk(s){ photo(s); const r=s.r; crayon(s,c=>{ around(s,c,s.o.near,"#fff",26,2,5,.3); c.strokeStyle="#fff"; for(const p of s.o.near)for(const q of open(p))for(let i=0;i<q.length;i+=2){const[x,y]=q[i],a=Math.atan2(y-s.o.cy,x-s.o.cx)+between(r,-.9,.9),l=between(r,14,78);c.globalAlpha=between(r,.25,.85);c.lineWidth=between(r,1.5,6);line(c,[[x,y],[x+Math.cos(a)*l*.5+(r()-.5)*14,y+Math.sin(a)*l*.5],[x+Math.cos(a)*l,y+Math.sin(a)*l]])} c.lineWidth=1.6; for(let i=0;i<26;i++){const x=r()*cw,y=r()*ch*.8,l=between(r,40,170);c.globalAlpha=between(r,.12,.4);line(c,[[x,y],[x+l*.3,y+l]])} },.8); person(s); crayon(s,c=>around(s,c,s.o.cut,"#fff",4,2,3,.8),.7) },
+ crayon(s){ photo(s); crayon(s,c=>{around(s,c,s.o.near,ink(s.p.me),7,3,5);around(s,c,s.o.cut,ink(s.p.me,1,.08),4,1,4)},.7); person(s); lettering(s) },
+ paint(s){ photo(s); const o=s.o,k=s.k,lean=-ch*.09,hor=ch*.42; if(k>.86&&o){ inside(s,o.near,()=>{crayon(s,c=>{flood(s,c,s.p.sky,-40,o.cy+20,lean*.4);flood(s,c,s.p.land,o.cy,ch+40,lean*.4)},.5)}); return } crayon(s,c=>{const up=clamp(k/.45,0,1),dn=clamp((k-.42)/.36,0,1); if(dn>0)flood(s,c,s.p.sky,hor-dn*(hor+40),hor,lean); flood(s,c,s.p.land,ch-up*(ch-hor),ch+14,lean); if(dn>.3)flood(s,c,{...s.p.land,l:s.p.land.l*.62},hor-ch*.02,hor+ch*.05,lean)},.45); if(o){ s.c.save(); s.c.globalAlpha=.9; person(s,o.near); s.c.restore(); crayon(s,c=>around(s,c,o.near,ink(s.p.me,1,-.05),9,2,12,.55),.8); person(s) } },
+ blocks(s){ photo(s); const r=s.r,q=seeded(s.seed),sk=between(q,-.16,.16),X=[0,cw*between(q,.42,.55),cw],Y=[0,ch*.3,ch*.66,ch],n=s.i%6,[a,b]=[[1,0],[0,2],[1,1],[1,2],[0,0],[0,1]][n],col=s.p.mix[(n*5+s.seed)%6],P=(x,y)=>[x+(x>0&&x<cw?sk*(y-ch/2):0),y+(y>0&&y<ch?sk*.6*(x-cw/2):0)],z=[P(X[a],Y[b]),P(X[a+1],Y[b]),P(X[a+1],Y[b+1]),P(X[a],Y[b+1])],y0=Math.min(z[0][1],z[1][1]),y1=Math.max(z[2][1],z[3][1]); crayon(s,c=>{ c.save(); c.beginPath(); z.forEach(([x,y])=>c.lineTo(x<=0?-M:x>=cw?cw+M:x,y<=0?-M:y>=ch?ch+M:y)); c.clip(); c.lineWidth=17; const x0=Math.min(z[0][0],z[3][0]),x1=Math.max(z[1][0],z[2][0]); for(let y=y0-10;y<y1+16;y+=12){c.strokeStyle=ink(col,.93,between(r,-.03,.03));line(c,[[x0-(x0<=0?between(r,0,20):20),y+between(r,-3,3)],[(x0+x1)/2,y+between(r,-5,5)],[x1+(x1>=cw?between(r,0,20):20),y+between(r,-3,3)]])} c.restore() },.6); if(s.o)person(s) },
+ cutout(s){ photo(s); const c=s.c,r=s.r,o=s.o,R=[]; c.save(); frame(c); c.fillStyle="rgba(4,6,10,.52)"; c.fillRect(0,0,cw,ch); for(let i=0;i<10;i++){const a=(i+between(r,-.25,.25))/10*TAU,dx=Math.cos(a),dy=Math.sin(a);let m=0;for(const p of o.far)for(const[x,y]of p)m=Math.max(m,(x-o.cx)*dx+(y-o.cy)*dy);m=Math.min(m*1.04+12,cw*.75+ch*.2);R.push([o.cx+dx*m,o.cy+dy*m])} const big=R.map(([x,y])=>[x+between(r,-15,15)+(x-o.cx)*.035,y+between(r,-15,15)+(y-o.cy)*.03]); c.shadowColor="rgba(0,0,0,.7)"; c.shadowBlur=16; c.shadowOffsetX=4; c.shadowOffsetY=6; c.fillStyle="#fbf9f2"; c.fill(way([big])); c.shadowColor="transparent"; c.clip(way([R])); photo(s); c.restore() },
+ torn(s){ const c=s.c,r=s.r,o=s.o; c.save(); frame(c); photo(s); c.globalCompositeOperation="saturation"; c.fillStyle="#808080"; c.fillRect(0,0,cw,ch); c.globalCompositeOperation="source-over"; c.fillStyle="rgba(120,112,102,.22)"; c.fillRect(0,0,cw,ch); tile(c,textures().grain,0,0,cw,ch,r); tile(c,textures().grain,0,0,cw,ch,r); const half=Math.max(cw*.25,o?Math.min(cw*.4,(o.box[2]-o.box[0])*.56):0),mid=clamp(o?o.cx:cw/2,half*.7,cw-half*.7),side=(z,wob)=>{let x=mid+z*half,v=0;const l=[];for(let y=-20;y<=ch+20;y+=11){v=v*.9+between(r,-2.4,2.4);x+=v;x+=(mid+z*half+Math.sin(y/ch*3+wob)*cw*.05-x)*.05;l.push([x+between(r,-3,3),y])}return l},L=side(-1,r()*6),Q=side(1,r()*6),band=(p,z)=>{let w=between(r,14,30);return p.map(([x,y])=>{w=clamp(w+between(r,-5,5),7,40);return[x+z*w,y+between(r,-2,2)]})}; c.shadowColor="rgba(0,0,0,.5)"; c.shadowBlur=14; c.shadowOffsetY=3; c.fillStyle="#fffdf6"; c.fill(way([[...band(L,-1),...band(Q,1).reverse()]])); c.shadowColor="transparent"; c.clip(way([[...L,...Q.reverse()]])); photo(s); c.restore(); if(o&&s.i%3!==1)crayon(s,c=>{c.save();frame(c);around(s,c,o.near,ink({...s.p.me,l:.56}),9,2,13,.85);c.restore()},.75); if(o)person(s) },
+ scribble(s){ photo(s); const r=s.r; person(s); s.c.save(); s.c.lineCap="round"; s.c.strokeStyle=s.p.night?"rgba(245,240,225,.9)":"rgba(22,18,14,.88)"; for(const p of s.o.near)for(const q of open(p))for(let n=0;n<4;n++){ let i=r()*12|0; while(i<q.length-6){const len=between(r,8,34)|0,t=[],off=between(r,-4,20);for(let j=i;j<Math.min(q.length,i+len);j+=3){const[x,y]=q[j],a=Math.atan2(y-s.o.cy,x-s.o.cx),e=off+between(r,-9,16);t.push([x+Math.cos(a)*e,y+Math.sin(a)*e])} if(t.length>2){const z=t[t.length-1],b=t[t.length-2],f=between(r,.5,2.6);t.push([z[0]+(z[0]-b[0])*f,z[1]+(z[1]-b[1])*f]);s.c.lineWidth=between(r,1.3,2.8);line(s.c,t)} i+=len+(r()*14|0)} } const y=s.o.box[1]; for(let n=0;n<3;n++){const t=[],x=s.o.cx+between(r,-60,40);for(let j=0;j<16;j++)t.push([x+Math.cos(j*.8)*between(r,40,90)+j*3,y-14+Math.sin(j*.8)*between(r,8,24)]);s.c.lineWidth=1.8;line(s.c,t)} s.c.restore() },
+ smudge(s){ photo(s); const r=s.r,top=[]; for(const p of s.o.near)for(const q of open(p))for(const z of q)if(z[1]<s.o.box[1]+(s.o.box[3]-s.o.box[1])*.36)top.push(z); crayon(s,c=>{ for(let i=0;i<top.length*3;i++){const[x,y]=top[r()*top.length|0],a=Math.atan2(y-s.o.cy,x-s.o.cx)+between(r,-.35,.35),l=between(r,30,140);c.strokeStyle=ink(s.p.sky,between(r,.08,.3),-.14);c.lineWidth=between(r,3,22);line(c,[[x,y],[x+Math.cos(a)*l*.6+between(r,-12,12),y+Math.sin(a)*l*.6],[x+Math.cos(a+.2)*l,y+Math.sin(a+.2)*l]])} },.9); person(s); thin(s,s.o.cut,"rgba(12,14,16,.8)",2); crayon(s,c=>around(s,c,s.o.near,"#121416",2,2,9,.7),0) }
+};
+function lettering(s){ const W0=s.words; if(!W0.length)return; const r=s.r,page=Math.ceil(W0.length/6),per=1/page,n=Math.min(page-1,Math.floor(s.k/per)),w=W0.slice(n*6,n*6+6),shown=Math.min(w.length,1+Math.floor((s.k/per-n)*w.length*1.15)),o=s.o,left=!o||o.cx>cw*.48,box=clamp(o?(left?o.box[0]:cw-o.box[2])-cw*.1:cw*.6,cw*.27,cw*.6),long=Math.max(...w.map(q=>wide(q,1))),k=Math.min(ch/6/15,box/long,cw/62); crayon(s,c=>{ let y=ch*.05; w.slice(0,shown).forEach((q,i)=>{const last=i===shown-1,z=k*(last?1.3:1),ww=wide(q,z),x=clamp((left?cw*.05:cw*.95-ww)+(left?1:-1)*((i*37)%5)*k*.6,cw*.03,Math.max(cw*.03,cw*.97-ww));write(c,r,q,x,y,z,{col:ink(s.p.me,1,last?.04:.1),w:last?k*1.9:k*1.05,n:last?3:2});y+=z*14.5}) },.6) }
+const ORDER=["fill","papers","chalk","crayon","paint","blocks","cutout","torn","scribble","smudge"], ALONE=["torn","paint","blocks","crayon"];   // ALONE: looks that still work when nobody is in the picture
+
+/* one finished picture, with room around it for spills */
+function picture(q,layer,into){ const o=into||el(cw+2*M,ch+2*M),c=o.getContext("2d"); c.setTransform(1,0,0,1,0,0); c.globalAlpha=1; c.globalCompositeOperation="source-over"; c.clearRect(0,0,o.width,o.height); c.translate(M,M); c.imageSmoothingQuality="high"; const s={...q,c,layer,o:outline(q.mask),r:seeded(q.seed*977+q.i*131+5)}; let look=q.look; if(!s.o&&!ALONE.includes(look))look=ALONE[(q.seed+ORDER.indexOf(look))%4]; c.lineCap=c.lineJoin="round"; if(look==="crayon"&&!s.o){photo(s);lettering(s);if(!s.words.length)LOOKS.blocks(s)} else LOOKS[look](s);
+  c.save(); frame(c); tile(c,textures().grain,0,0,cw,ch,s.r); c.restore(); c.fillStyle=q.p.ink; c.globalAlpha=.75; c.font="11px 'Helvetica Neue',Arial,sans-serif"; c.textAlign="center"; c.textBaseline="top"; c.fillText(`recap_${String(q.n+1).padStart(3,"0")}.png`,cw/2,ch+7); c.globalAlpha=1; return o }
+
+/* the sheet: this picture in the middle, the ones before and after it around the edges */
+function sheet(c,n,p,get){ const r=seeded(n*17+3),pg=seeded((n/12|0)+91),col=n%3,row=(n/3|0)%4,dx=between(pg,-5,5)+between(r,-1.5,1.5),dy=between(pg,-5,5)+between(r,-1.5,1.5),X=(W-cw)/2+dx,Y=(H-ch)/2+dy; c.globalAlpha=1; c.fillStyle=p.sheet; c.fillRect(0,0,W,H); tile(c,textures().grain,0,0,W,H,r); const up=Y-gy-M,dn=Y+ch+gy+M;
+  c.strokeStyle=p.ink; c.lineWidth=2.5; c.globalAlpha=.8; if(row===0){line(c,[[-9,up+between(pg,-8,8)],[W+9,up+between(pg,-8,8)]]);c.globalAlpha=.4;write(c,r,String((n/12|0)+1),X-gx*.7,up+16,2.6,{col:p.ink,w:1.6,n:1})} if(row===3)line(c,[[-9,dn+between(pg,-8,8)],[W+9,dn+between(pg,-8,8)]]);
+  c.globalAlpha=1; for(const[a,b]of[[0,-1],[0,1],[-1,0],[1,0],[-1,-1],[1,-1],[-1,1],[1,1],[0,0]]){ if(col+a<0||col+a>2||row+b<0||row+b>3)continue; const im=get(n+a+3*b); if(im)c.drawImage(im,X-M+a*(cw+gx),Y-M+b*(ch+gy)) }
+  for(let i=0;i<7;i++){c.fillStyle=i%3?p.ink:ink(p.land);c.globalAlpha=.8;c.beginPath();c.arc(r()<.5?r()*X:W-r()*X,r()*H,between(r,1,3.6),0,TAU);c.fill()}
+  const m=seeded((n>>1)*29+7); c.lineCap="round"; if(m()<.6){const x=m()<.5?X-gx*.5:X+cw+gx*.5,q=p.mix[(n>>1)%4],pencil=m()<.4;for(let i=0;i<3;i++){const y=Y+m()*ch,l=between(m,30,110);c.globalAlpha=.85;c.strokeStyle=pencil?p.ink:ink(q);c.lineWidth=pencil?2:between(m,8,17);line(c,[[x+between(r,-6,6),y],[x+between(m,-12,12),y+l*.5],[x+between(m,-9,9),y+l]])}} c.globalAlpha=1 }
+return{FPS,ORDER,size,palette,picture,sheet,el,get cw(){return cw},get ch(){return ch},get M(){return M},layer:()=>el(cw+2*M,ch+2*M)} })();
+/* ---------- finding people, on the device ---------- */
+let finder=null, finderReady=null; async function getFinder(){ if(!finder)finder=import("./cutter/vision.mjs").then(V=>V.ImageSegmenter.createFromOptions({wasmLoaderPath:"./cutter/vision_wasm_internal.js",wasmBinaryPath:"./cutter/vision_wasm_internal.wasm"},{baseOptions:{modelAssetPath:"./cutter/selfie.tflite",delegate:"CPU"},runningMode:"IMAGE",outputConfidenceMasks:true,outputCategoryMask:false})); try{return finderReady=await finder}catch(e){finder=null;console.error(e);throw Error("cutter")} }
+const small=document.createElement("canvas"); function findPeople(f,src){ const r=f.segment(shrink(src,src.width,src.height,256,small)),m=r.confidenceMasks[0],d=m.getAsFloat32Array(),a=new Uint8Array(d.length); let n=0,sx=0; for(let i=0;i<d.length;i++){a[i]=d[i]*255;if(d[i]>.6){n++;sx+=i%m.width}} const o={a,w:m.width,h:m.height,n:n/d.length,cx:n?sx/n/m.width:.5}; r.close(); return o }
+const stencil=document.createElement("canvas"); function maskCanvas(m){ stencil.width=m.w; stencil.height=m.h; const c=stencil.getContext("2d"),d=c.createImageData(m.w,m.h); for(let i=0;i<m.a.length;i++)d.data[i*4+3]=m.a[i]; c.putImageData(d,0,0); return stencil }
+
+/* ---------- the paper film ---------- */
+const PERSON=.045, anyone=ms=>ms.filter(m=>m&&m.n>PERSON).length>ms.length*.55;   // a find that small or that brief is usually not a person
+const middle=ms=>{ let n=0,x=0; for(const m of ms)if(m&&m.n>PERSON){n+=m.n;x+=m.cx*m.n} return n?x/n:.5 };
+function fitTo(o,src,cx){ if(o.width!==Paper.cw||o.height!==Paper.ch){o.width=Paper.cw;o.height=Paper.ch} const c=o.getContext("2d"),k=Math.max(o.width/src.width,o.height/src.height),w=src.width*k,h=src.height*k; c.imageSmoothingQuality="high"; c.clearRect(0,0,o.width,o.height); c.drawImage(src,clamp(o.width/2-cx*w,o.width-w,0),(o.height-h)*.4,w,h); return o }
+const desk={}; function paperPicture(q,src,m,into){ if(!desk.im){desk.im=document.createElement("canvas");desk.mask=document.createElement("canvas")} if(!desk.layer||desk.layer.width!==Paper.cw+2*Paper.M||desk.layer.height!==Paper.ch+2*Paper.M)desk.layer=Paper.layer(); const im=fitTo(desk.im,src,q.seg.cx),mask=m&&m.n>PERSON&&q.seg.who?fitTo(desk.mask,maskCanvas(m),q.seg.cx):null; if(!q.seg.p){q.seg.p=Paper.palette(im,mask);q.seg.p.id=q.seg.id} return Paper.picture({p:q.seg.p,im,mask,i:q.i,k:q.i/Math.max(1,q.seg.len-1),seed:q.seg.id,look:q.seg.look,n:q.n,words:handWords()},desk.layer,into) }
+const handWords=()=>$("words").value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[\u2018\u2019]/g,"'").split(/\s+/).filter(Boolean).slice(0,18);
+async function paperFilm(show,bad){
+  const f=await getFinder(), n=items.length, beat=Paper.FPS*1.25, want=items.map(it=>it.still?clamp(Math.round(10/n),1,3):n===1?clamp(Math.floor(it.dur*Paper.FPS/beat),6,10):clamp(Math.round(10/n),1,Math.max(1,Math.ceil(it.dur*Paper.FPS/beat)))), sum=want.reduce((a,b)=>a+b), len=clamp(Math.floor(204/sum),7,beat), part=items.map(()=>0), todo=items.map((it,i)=>[it,i]).reverse();
+  const reader=async()=>{ while(todo.length){ const[it,i]=todo.pop(); for(let go=0;go<2;go++)try{ if(it.still){ if(!it.stillMask)it.stillMask=findPeople(f,it.still) } else { const M=[]; await readFrames(it,want[i]*len/Paper.FPS,1280,v=>{part[i]=v;show(`Cutting out your clips, ${Math.round(part.reduce((a,b)=>a+b)/n*100)}%`,part.reduce((a,b)=>a+b)/n*.6)},Paper.FPS,(c,j)=>{M[j]=findPeople(f,c)}); if(M.length)it.masks=M } break }catch(e){ if(stopped)throw e; console.warn(e); if(go)bad.add(it) } part[i]=1 } };
+  await Promise.all([reader(),reader()]); if(bad.size===n)throw Error("clips");
+  const segs=[]; let step=0,look=0; items.forEach((it,i)=>{ if(bad.has(it))return; for(let j=0;j<want[i];j++){ const at=j*len,ms=it.still?[it.stillMask]:it.masks,pick=[]; for(let q=0;q<len;q++)pick.push(ms[bounce(at+q,ms.length)]); segs.push({it,id:segs.length,look:Paper.ORDER[look++%10],at,len,from:step,who:anyone(pick),cx:middle(pick)}); step+=len } });
+  const total=step, done=new Map(), spare=[]; let chain=Promise.resolve();
+  const make=async s=>{ if(s<0||s>=total||done.has(s))return; const seg=segs[Math.floor(s/len)],i=s-seg.from,it=seg.it,j=it.still?0:bounce(seg.at+i,it.frames.length),src=it.still||await createImageBitmap(it.frames[j]); done.set(s,paperPicture({seg,i,n:s},src,it.still?it.stillMask:it.masks[j],spare.pop())); if(!it.still)src.close() };
+  let shown=-1; return{fps:Paper.FPS*2,total:total*2,prep(fr){ const s=fr>>1; return chain=chain.then(async()=>{ for(let q=s;q<=s+4;q++)await make(q); for(const[k,c]of done)if(k<s-7){done.delete(k);spare.push(c)} return s }) },paint(c,s){ if(s===shown)return; shown=s; Paper.sheet(c,s,segs[Math.floor(s/len)].p,q=>done.get(q)) },reset(){shown=-1;done.clear();spare.length=0;chain=Promise.resolve()}};
+}
+/* a drawn little scene for the preview, before there are any clips */
+let demo=null; function demoItems(){ if(demo)return demo; const S=[["#8fc7e8","#5f8f3a","#e8a21c"],["#f0a27a","#8a4a2c","#2d5fa8"],["#16343c","#0d1d22","#d8443c"]]; return demo=S.map(([sky,land,me],q)=>{ const it={moving:[],masks:[]}; for(let i=0;i<12;i++){ const c=Paper.el(270,410),x=c.getContext("2d"),m=Paper.el(270,410),y=m.getContext("2d"),a=Math.sin(i/12*Math.PI*2),X=135+a*9; x.fillStyle=sky;x.fillRect(0,0,270,410);x.fillStyle="rgba(255,255,255,.5)";x.beginPath();x.arc(205,80,30,0,7);x.fill();x.fillStyle=land;x.beginPath();x.ellipse(150,410,260,170,-.1,0,7);x.fill();
+  for(const[g,body,skin,hair]of[[x,me,"#7a4a30","#15100d"],[y,"#000","#000","#000"]]){ g.lineCap="round";g.strokeStyle=body;g.lineWidth=30;g.beginPath();g.moveTo(X-40,262);g.lineTo(X-82,310+a*10);g.moveTo(X+40,262);g.lineTo(X+80,215-a*24);g.stroke();g.fillStyle=body;g.beginPath();g.roundRect(X-55,235,110,200,34);g.fill();g.fillStyle=hair;g.beginPath();g.arc(X,166,43,0,7);g.fill();g.fillStyle=skin;g.fillRect(X-14,200,28,42);g.beginPath();g.ellipse(X,180,31,38,0,0,7);g.fill();g.beginPath();g.arc(X+84,206-a*24,14,0,7);g.fill() }
+  const d=y.getImageData(0,0,270,410).data,al=new Uint8Array(270*410); for(let j=0;j<al.length;j++)al[j]=d[j*4+3]; it.moving.push(c); it.masks.push({a:al,w:270,h:410,n:.2,cx:.5}) } it.movingMasks=it.masks; return it }) }
+const show1={at:-1,pics:new Map(),segs:new Map(),spare:[],key:""};
+function paperPreview(c,now,still){ const list=items.length?items:demoItems(),L=12,key=[items.map(i=>i.id).join(),W,$("words").value].join("|"); if(show1.key!==key){show1.key=key;show1.pics.clear();show1.segs.clear();show1.spare.length=0;show1.at=-1;show1.t=now} const s=still?16:Math.floor((now-show1.t)/1000*Paper.FPS); if(s===show1.at)return; if(s-show1.at>4){show1.pics.clear()} show1.at=s;
+  const segOf=q=>{const n=Math.floor(q/L);let g=show1.segs.get(n);const it=list[n%list.length];if(!g||g.it!==it){g={it,id:n,len:L,look:Paper.ORDER[(n+(items.length?0:3))%10]};show1.segs.set(n,g);if(show1.segs.size>6)show1.segs.delete(show1.segs.keys().next().value)} if(g.cx===undefined||(!g.masked&&it.movingMasks)){g.cx=middle(it.movingMasks||[]);g.who=anyone(it.movingMasks||[]);g.masked=!!it.movingMasks;g.p=null} return g};
+  let budget=still||!show1.pics.size?9:2; for(let q=s;q<=s+4&&budget>0;q++){ if(show1.pics.has(q))continue; const g=segOf(q),it=g.it,i=q%L,src=it.still||(it.moving?it.moving[bounce(i,it.moving.length)]:it.poster),m=it.movingMasks?it.movingMasks[bounce(i,it.movingMasks.length)]:null; show1.pics.set(q,paperPicture({seg:g,i,n:q},src,m,show1.spare.pop())); budget-- }
+  for(const[q,p]of show1.pics)if(q<s-4){show1.pics.delete(q);show1.spare.push(p)} const g=segOf(s); c.setTransform(view.width/W,0,0,view.height/H,0,0); Paper.sheet(c,s,g.p,q=>show1.pics.get(q)) }
+async function maskMoving(it){ if(it.movingMasks)return; const f=await getFinder(); const ms=[]; for(const c of it.still?[it.still]:it.moving||[it.poster]){ms.push(findPeople(f,c));await new Promise(y=>setTimeout(y))} it.movingMasks=ms }
 
 /* ---------- page ---------- */
 let thumbs=[],beat=0; const view=$("view"),vc=view.getContext("2d",{alpha:false}); let result=null,url=null,busy=false,adding=0,uid=0,t0=performance.now();
 function say(m){ $("msg").textContent=m||""; $("msg").hidden=!m }
 function mode(m){ $("edit").hidden=m!=="edit"; $("work").hidden=m!=="work"; $("ready").hidden=m!=="ready"; view.hidden=m==="ready"; $("done").hidden=m!=="ready" }
-function resize(){ view.width=W>H?960:608; view.height=W>H?720:1080; layout() }
-function refresh(){ const n=items.length; $("count").textContent=n?`${n} added. ${n<10?"10 to 20 look best.":"Nice."} Tap one to remove it.`:"10 to 20 clips look best. Photos work too."; $("make").disabled=!n||adding>0; $("sidebox").hidden=!(bg&&bg.asp>W/H*1.05); $("bglabel").textContent=bg?"Remove your shot":"Add your shot";
+function resize(){ view.width=W>H?960:608; view.height=W>H?720:1080; Paper.size(); layout() }
+function refresh(){ const n=items.length; $("count").textContent=n?`${n} added. ${effect==="paper"||n>9?"Nice.":"10 to 20 look best."} Tap one to remove it.`:effect==="paper"?"One clip is enough. People get cut out, so clips with someone in them look best.":"10 to 20 clips look best. Photos work too."; $("make").disabled=!n||adding>0; $("sidebox").hidden=!(bg&&bg.asp>W/H*1.05); $("bglabel").textContent=bg?"Remove your shot":"Add your shot";
   thumbs=[]; $("thumbs").replaceChildren(...items.map((it,i)=>{const li=document.createElement("li"),c=document.createElement("canvas"),b=document.createElement("button"),x=document.createElement("span"),k=Math.max(140/it.poster.width,140/it.poster.height); c.width=c.height=140; const x2=c.getContext("2d"),w=it.poster.width*k,h=it.poster.height*k,paint=n=>x2.drawImage(lively(it,n*3),70-w/2,70-h/2,w,h); paint(0); if(!it.still)thumbs.push(paint); x.textContent="×"; b.type="button"; b.setAttribute("aria-label","Remove "+it.file.name); b.append(x); b.onclick=()=>{items.splice(i,1);refresh()}; li.append(c,b); return li})); layout() }
-function loop(now){ if(!busy&&!view.hidden&&!document.hidden){ const t=matchMedia("(prefers-reduced-motion:reduce)").matches?110:(now-t0)/1000*24%N; vc.setTransform(view.width/W,0,0,view.height/H,0,0); draw(vc,t,p=>lively(p.item,t+p.n*5),lively(bg,t)); const k=Math.floor(now/125); if(k!==beat&&t!==110){beat=k; for(const d of thumbs)d(k)} } requestAnimationFrame(loop) }
+function loop(now){ if(!busy&&!view.hidden&&!document.hidden){ const calm=matchMedia("(prefers-reduced-motion:reduce)").matches,t=calm?110:(now-t0)/1000*24%N; if(effect==="paper")paperPreview(vc,now,calm); else{ vc.setTransform(view.width/W,0,0,view.height/H,0,0); draw(vc,t,p=>lively(p.item,t+p.n*5),lively(bg,t)) } const k=Math.floor(now/125); if(k!==beat&&t!==110){beat=k; for(const d of thumbs)d(k)} } requestAnimationFrame(loop) }
 $("clips").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; const bad=[]; let k=0; adding++; for(const f of fs){ if(items.length>=30){say("30 clips is the most it can take.");break} say(`Adding ${++k} of ${fs.length}`); try{items.push(await addItem(f))}catch{bad.push(f.name)} refresh() } adding--; refresh(); warm(); if(items.length<30||bad.length)say(bad.length?"This device can't open: "+bad.join(", "):"") };
 $("bg").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f)return; adding++; refresh(); try{bg=await addItem(f);say("")}catch{say("This device can't open that shot. Try another one.")} adding--; refresh(); warm() };
 $("bglabel").onclick=e=>{ if(bg){e.preventDefault();bg=null;refresh()} };
 document.querySelectorAll("[data-shape]").forEach(b=>b.onclick=()=>{ document.querySelectorAll("[data-shape]").forEach(x=>x.setAttribute("aria-pressed",x===b)); [W,H]=b.dataset.shape==="tall"?[1080,1920]:[1440,1080]; resize(); refresh() });
+document.querySelectorAll("[data-effect]").forEach(b=>b.onclick=()=>{ effect=b.dataset.effect; const paper=effect==="paper"; document.querySelectorAll("[data-effect]").forEach(x=>x.setAttribute("aria-pressed",x===b)); document.querySelectorAll("[data-only]").forEach(x=>x.hidden=x.dataset.only!==effect); $("make").textContent=paper?"Make my video":"Make my recap"; $("readyname").textContent=paper?"Your video is ready":"Your recap is ready"; say(""); refresh(); if(paper)getFinder().then(warm,()=>say("The cut-out tool didn't load. Check your internet, then tap Paper cut-outs again.")) });
 $("stop").onclick=()=>stopped=true;
 $("make").onclick=async()=>{ busy=true; stopped=false; $("bar").value=0; say(""); mode("work"); let lock=null; try{lock=await navigator.wakeLock.request("screen")}catch{}
   try{ result=await build((s,v)=>{$("stepname").textContent=s;$("bar").value=v}); if(url)URL.revokeObjectURL(url); url=URL.createObjectURL(result.blob); $("done").src=url; mode("ready"); $("done").muted=true; $("done").play().catch(()=>{}); if(result.skipped.length)say("Left out because it couldn't be read: "+result.skipped.join(", ")) }
-  catch(e){ mode("edit"); if(!stopped){console.error(e); say(e.message==="old"?"This browser can't make videos. Update it, or open this page in Safari or Chrome.":e.message==="clips"?"None of these clips could be read. Try different ones.":"That didn't work. Try again with fewer clips, or close other apps first.")} }
+  catch(e){ mode("edit"); if(!stopped){console.error(e); say(e.message==="old"?"This browser can't make videos. Update it, or open this page in Safari or Chrome.":e.message==="cutter"?"The cut-out tool didn't load. Check your internet and try again.":e.message==="clips"?"None of these clips could be read. Try different ones.":"That didn't work. Try again with fewer clips, or close other apps first.")} }
   busy=false; if(lock)lock.release().catch(()=>{}) };
-$("save").onclick=async()=>{ const f=new File([result.blob],`my-${$("year").value.trim()||"year"}-recap.mp4`,{type:"video/mp4"}); if(matchMedia("(pointer:coarse)").matches&&navigator.canShare&&navigator.canShare({files:[f]})){ try{await navigator.share({files:[f]});return}catch(e){if(e.name==="AbortError")return} } const a=document.createElement("a"); a.href=url; a.download=f.name; a.click() };
+$("save").onclick=async()=>{ const f=new File([result.blob],effect==="paper"?"my-paper-cut-outs.mp4":`my-${$("year").value.trim()||"year"}-recap.mp4`,{type:"video/mp4"}); if(matchMedia("(pointer:coarse)").matches&&navigator.canShare&&navigator.canShare({files:[f]})){ try{await navigator.share({files:[f]});return}catch(e){if(e.name==="AbortError")return} } const a=document.createElement("a"); a.href=url; a.download=f.name; a.click() };
 $("again").onclick=()=>{ $("done").pause(); mode("edit"); say("") };
 $("inapp").hidden=!/Instagram|FBAN|FBAV|TikTok|musical_ly|BytedanceWebview/i.test(navigator.userAgent);
 function lines(){ const c=$("lines"),d=Math.min(2,devicePixelRatio||1),w=c.width=innerWidth*d,h=c.height=innerHeight*d,x=c.getContext("2d"),T=230*d,n=5; let r=5; const rnd=()=>(r=r*16807%2147483647)/2147483647; x.fillStyle="#ffc914"; x.fillRect(0,0,w,h); x.rotate(-.15); x.strokeStyle="#eab000"; x.lineWidth=T/n*.3;
