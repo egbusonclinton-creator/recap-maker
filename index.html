@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:; img-src 'self' blob: data: https://recapmaker.goatcounter.com">
 <title>Recap Maker</title>
 <meta name="description" content="Add your clips and get a recap video with everything flying past you. Free, and your clips stay on your phone.">
 <style>
@@ -65,7 +65,7 @@ progress::-webkit-progress-bar{background:#ecdca8}progress::-webkit-progress-val
     <div id="work" class="row" hidden><h2 id="stepname">Reading your clips</h2><progress id="bar" max="1" value="0"></progress><p>Keep this page open until it finishes.</p><button type="button" id="stop">Cancel</button></div>
     <div id="ready" class="row" hidden><div><h2 id="readyname">Your recap is ready</h2><p>It has no sound, so you can add a song inside Instagram or TikTok.</p></div><button class="go" id="save">Save video</button><button type="button" id="again">Change something</button></div>
     <p id="msg" role="status" hidden></p>
-    <p>Your clips never leave your device. Nothing is uploaded.</p>
+    <p>Your clips never leave your device. We only count visits and videos made, with no names.</p>
   </div>
 </main>
 <script>
@@ -135,6 +135,9 @@ async function readItem(file){
   if(file.type.startsWith("image/")){ const b=await createImageBitmap(file,{imageOrientation:"from-image"}),c=shrink(b,b.width,b.height,1920); b.close(); return{file,still:c,poster:c,asp:c.width/c.height,dur:0} }
   const v=await openVideo(file); try{ const d=isFinite(v.duration)?v.duration:5; await seek(v,Math.min(d*.35,Math.max(0,d-.1))); return{file,poster:shrink(v,v.videoWidth,v.videoHeight,480),asp:v.videoWidth/v.videoHeight,dur:d} } finally{ closeVideo(v) }
 }
+const COUNTER="https://recapmaker.goatcounter.com/count";   // visits and button taps only: never clips, file names or typed words
+function tally(what,each){ if(!COUNTER||navigator.webdriver)return; const q={p:what||"/recap-maker",t:what||"Recap Maker",s:screen.width,rnd:Math.random().toString(36).slice(2,7)},from=new URLSearchParams(location.search).get("ref"); if(what)q.e="true"; else{ q.r=document.referrer; if(from)q.q="?ref="+encodeURIComponent(from.slice(0,40)) } if(each)q.ns="1"; new Image().src=COUNTER+"?"+new URLSearchParams(q) }
+tally();
 let stopped=false, effect="float"; const halt=()=>{ if(stopped)throw Error("stopped") };
 async function readFrames(it,secs,max,tick,fps=SRCFPS,each){       // small stills from the middle of the clip
   if(it.still){tick(1);return} const len=Math.min(it.dur,secs),n=Math.max(1,Math.floor(len*fps)),from=(it.dur-len)*.35,key=[n,max,fps].join(); if(it.key===key){tick(1);return}
@@ -350,11 +353,11 @@ $("clips").onchange=async e=>{ const fs=[...e.target.files]; e.target.value=""; 
 $("bg").onchange=async e=>{ const f=e.target.files[0]; e.target.value=""; if(!f)return; adding++; refresh(); try{bg=await addItem(f);say("")}catch{say("This device can't open that shot. Try another one.")} adding--; refresh(); warm() };
 $("bglabel").onclick=e=>{ if(bg){e.preventDefault();bg=null;refresh()} };
 document.querySelectorAll("[data-shape]").forEach(b=>b.onclick=()=>{ document.querySelectorAll("[data-shape]").forEach(x=>x.setAttribute("aria-pressed",x===b)); [W,H]=b.dataset.shape==="tall"?[1080,1920]:[1440,1080]; resize(); refresh() });
-document.querySelectorAll("[data-effect]").forEach(b=>b.onclick=()=>{ effect=b.dataset.effect; const paper=effect==="paper"; document.querySelectorAll("[data-effect]").forEach(x=>x.setAttribute("aria-pressed",x===b)); document.querySelectorAll("[data-only]").forEach(x=>x.hidden=x.dataset.only!==effect); $("make").textContent=paper?"Make my video":"Make my recap"; $("readyname").textContent=paper?"Your video is ready":"Your recap is ready"; say(""); refresh(); if(paper)getFinder().then(warm,()=>say("The cut-out tool didn't load. Check your internet, then tap Paper cut-outs again.")) });
+document.querySelectorAll("[data-effect]").forEach(b=>b.onclick=()=>{ effect=b.dataset.effect; tally("picked-"+effect); const paper=effect==="paper"; document.querySelectorAll("[data-effect]").forEach(x=>x.setAttribute("aria-pressed",x===b)); document.querySelectorAll("[data-only]").forEach(x=>x.hidden=x.dataset.only!==effect); $("make").textContent=paper?"Make my video":"Make my recap"; $("readyname").textContent=paper?"Your video is ready":"Your recap is ready"; say(""); refresh(); if(paper)getFinder().then(warm,()=>say("The cut-out tool didn't load. Check your internet, then tap Paper cut-outs again.")) });
 $("stop").onclick=()=>stopped=true;
 $("make").onclick=async()=>{ busy=true; stopped=false; $("bar").value=0; say(""); mode("work"); let lock=null; try{lock=await navigator.wakeLock.request("screen")}catch{}
-  try{ result=await build((s,v)=>{$("stepname").textContent=s;$("bar").value=v}); if(url)URL.revokeObjectURL(url); url=URL.createObjectURL(result.blob); $("done").src=url; mode("ready"); $("done").muted=true; $("done").play().catch(()=>{}); if(result.skipped.length)say("Left out because it couldn't be read: "+result.skipped.join(", ")) }
-  catch(e){ mode("edit"); if(!stopped){console.error(e); say(e.message==="old"?"This browser can't make videos. Update it, or open this page in Safari or Chrome.":e.message==="cutter"?"The cut-out tool didn't load. Check your internet and try again.":e.message==="clips"?"None of these clips could be read. Try different ones.":"That didn't work. Try again with fewer clips, or close other apps first.")} }
+  try{ result=await build((s,v)=>{$("stepname").textContent=s;$("bar").value=v}); if(url)URL.revokeObjectURL(url); url=URL.createObjectURL(result.blob); $("done").src=url; mode("ready"); tally("made-"+effect,true); $("done").muted=true; $("done").play().catch(()=>{}); if(result.skipped.length)say("Left out because it couldn't be read: "+result.skipped.join(", ")) }
+  catch(e){ mode("edit"); if(!stopped){ tally(`failed-${effect}-${["old","cutter","clips"].includes(e.message)?e.message:"other"}`,true); console.error(e); say(e.message==="old"?"This browser can't make videos. Update it, or open this page in Safari or Chrome.":e.message==="cutter"?"The cut-out tool didn't load. Check your internet and try again.":e.message==="clips"?"None of these clips could be read. Try different ones.":"That didn't work. Try again with fewer clips, or close other apps first.")} }
   busy=false; if(lock)lock.release().catch(()=>{}) };
 $("save").onclick=async()=>{ const f=new File([result.blob],effect==="paper"?"my-paper-cut-outs.mp4":`my-${$("year").value.trim()||"year"}-recap.mp4`,{type:"video/mp4"}); if(matchMedia("(pointer:coarse)").matches&&navigator.canShare&&navigator.canShare({files:[f]})){ try{await navigator.share({files:[f]});return}catch(e){if(e.name==="AbortError")return} } const a=document.createElement("a"); a.href=url; a.download=f.name; a.click() };
 $("again").onclick=()=>{ $("done").pause(); mode("edit"); say("") };
